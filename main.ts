@@ -32,6 +32,21 @@ if (!bytes.subarray(0, 8).equals(pngMagic)) {
   process.exit(1);
 }
 
+// IHDR validation: a truncated or corrupt file can still carry valid magic
+// bytes, so confirm the IHDR chunk and the exact dimensions of the entry
+// image (768x700) before handing it to the grader.
+if (bytes.length < 33 || bytes.subarray(12, 16).toString("latin1") !== "IHDR") {
+  console.error("entry.png is missing a valid IHDR chunk");
+  process.exit(1);
+}
+const width = bytes.readUInt32BE(16);
+const height = bytes.readUInt32BE(20);
+if (width !== 768 || height !== 700) {
+  console.error(`entry.png has unexpected dimensions ${width}x${height} (expected 768x700)`);
+  process.exit(1);
+}
+console.log(`entry.png validated: PNG ${width}x${height}, ${bytes.length} bytes`);
+
 mkdirSync(outputDir, { recursive: true });
 writeFileSync(target, bytes);
 
@@ -39,6 +54,14 @@ const written = statSync(target);
 console.log(`Wrote ${target} (${written.size} bytes, source ${bytes.length} bytes)`);
 if (written.size !== bytes.length) {
   console.error("size mismatch after copy");
+  process.exit(1);
+}
+
+// Round-trip check: re-read the output and confirm it is byte-identical to
+// the source, so a partial disk write can never silently reach the grader.
+const roundTrip = readFileSync(target);
+if (!roundTrip.equals(bytes)) {
+  console.error("output bytes differ from entry.png after copy");
   process.exit(1);
 }
 console.log("OK: entry.png copied to /output/entry.png");
